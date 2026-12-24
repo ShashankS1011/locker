@@ -12,16 +12,24 @@ data class ImportedContact(
 )
 
 /**
- * Minimal, dependency-free vCard reader for importing a contact file (.vcf). It understands
- * vCard 2.1/3.0/4.0 property lines, folded lines and quoted-printable values, and ignores
- * anything it does not recognise instead of failing the whole file.
+ * Minimal vCard reader for importing a contact file (.vcf). It understands
+ * vCard 2.1, 3.0 and 4.0 property lines, folded lines and quoted printable
+ * values. Malformed entries are skipped and counted instead of failing the
+ * whole file, and report messages never include file contents.
  */
 object ContactImport {
     const val MAX_CONTACTS = 500
     const val MAX_TEXT_CHARS = 2_000_000
     const val MAX_FILE_BYTES = 4 * 1024 * 1024
 
-    /** Only vCard files are imported; other formats are rejected with a clear message. */
+    data class Result(
+        val contacts: List<ImportedContact>,
+        val duplicateCount: Int,
+        val skippedCount: Int,
+        val errors: List<String>
+    )
+
+    /** Only vCard files are imported. Other formats are rejected with a clear message. */
     fun isSupportedFileName(fileName: String): Boolean {
         val extension = fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)
         return extension == "vcf" || extension == "vcard"
@@ -29,42 +37,142 @@ object ContactImport {
 
     /** Stable identity for duplicate detection against contacts already in the vault. */
     fun previewKey(contact: ImportedContact): String =
-        (contact.name.trim() + "|" + contact.contact.trim()).lowercase(Locale.ROOT)
+        previewKey(contact.name, contact.contact)
 
-    fun previewKey(name: String, contact: String): String =
-        (name.trim() + "|" + contact.trim()).lowercase(Locale.ROOT)
-
-    fun parse(text: String): List<ImportedContact> {
-        if (text.isBlank()) return emptyList()
-        val source = if (text.length > MAX_TEXT_CHARS) text.substring(0, MAX_TEXT_CHARS) else text
-        val lines = unfold(source)
-        val out = ArrayList<ImportedContact>()
-        var card: Card? = null
-        for (line in lines) {
-            if (line.isBlank()) continue
-            val upper = line.trim().uppercase(Locale.ROOT)
-            if (upper == "BEGIN:VCARD") {
-                card = Card()
-                continue
-            }
-            if (upper == "END:VCARD") {
-                card?.let { current -> current.toContact()?.let { out += it } }
-                card = null
-                if (out.size >= MAX_CONTACTS) break
-                continue
-            }
-            card?.accept(line)
-        }
-        card?.let { current ->
-            if (out.size < MAX_CONTACTS) current.toContact()?.let { out += it }
-        }
-        val seen = HashSet<String>()
-        return out.filter { contact ->
-            seen.add((contact.name + '\u0000' + contact.contact).lowercase(Locale.ROOT))
-        }.take(MAX_CONTACTS)
+    fun previewKey(name: String, contact: String): String {
+        val lines = contact.lines()
+            .map { normalizeContactLine(it) }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .sorted()
+        return normalizeName(name) + "|" + lines.joinToString("|")
     }
 
-    /** Joins RFC 2426 folded lines (continuation lines start with a space or tab). */
+    fun parse(text: String): List<ImportedContact> = parseDetailed(text).contacts
+
+    /**
+     * Parses contacts and reports what was left out. Duplicate cards, empty
+     * cards and malformed lines are counted, while usable cards are kept even
+     * when a neighbouring entry is broken.
+     */
+    fun parseDetailed(text: String): Result {
+        if (text.isBlank()) return Result(emptyList(), 0, 0, emptyList())
+        val truncated = text.length > MAX_TEXT_CHARS
+        val source = (if (truncated) text.substring(0, MAX_TEXT_CHARS) else text)
+            .trimStart('\uFEFF')
+        val contacts = ArrayList<ImportedContact>()
+        val seen = HashSet<String>()
+        var duplicateCount = 0
+        var skippedCount = 0
+        var malformedLineCount = 0
+        var unfinishedCardCount = 0
+        var unterminatedCardCount = 0
+        var outsideLineCount = 0
+        var contactLimitReached = false
+        var sawCard = false
+        var card: Card? = null
+
+        fun finish(current: Card) {
+            val contact = current.toContact()
+            if (contact == null) {
+                skippedCount++
+                return
+            }
+            if (contacts.size >= MAX_CONTACTS) {
+                contactLimitReached = true
+                skippedCount++
+                return
+            }
+            if (seen.add(previewKey(contact))) {
+                contacts += contact
+            } else {
+                duplicateCount++
+            }
+        }
+
+        for (line in unfold(source)) {
+            if (line.isBlank()) continue
+            when (line.trim().uppercase(Locale.ROOT)) {
+                "BEGIN:VCARD" -> {
+                    sawCard = true
+                    if (card != null) {
+                        unfinishedCardCount++
+                    }
+                    card = Card()
+                }
+                "END:VCARD" -> {
+                    val current = card
+                    if (current == null) {
+                        malformedLineCount++
+                    } else {
+                        finish(current)
+                    }
+                    card = null
+                }
+                else -> {
+                    val current = card
+                    if (current == null) {
+                        outsideLineCount++
+                    } else if (!current.accept(line)) {
+                        malformedLineCount++
+                    }
+                }
+            }
+        }
+        card?.let { current ->
+            unterminatedCardCount++
+            finish(current)
+        }
+
+        val errors = ArrayList<String>()
+        if (!sawCard && outsideLineCount > 0) {
+            errors += "No vCard entries were found."
+        }
+        if (duplicateCount > 0) {
+            errors += if (duplicateCount == 1) {
+                "1 duplicate contact was skipped."
+            } else {
+                "$duplicateCount duplicate contacts were skipped."
+            }
+        }
+        if (skippedCount > 0) {
+            errors += if (skippedCount == 1) {
+                "1 empty or incomplete contact was skipped."
+            } else {
+                "$skippedCount empty or incomplete contacts were skipped."
+            }
+        }
+        if (malformedLineCount > 0) {
+            errors += if (malformedLineCount == 1) {
+                "1 malformed line was ignored."
+            } else {
+                "$malformedLineCount malformed lines were ignored."
+            }
+        }
+        if (unfinishedCardCount > 0) {
+            errors += if (unfinishedCardCount == 1) {
+                "1 unfinished contact entry was skipped."
+            } else {
+                "$unfinishedCardCount unfinished contact entries were skipped."
+            }
+        }
+        if (unterminatedCardCount > 0) {
+            errors += if (unterminatedCardCount == 1) {
+                "1 contact entry was missing its closing line."
+            } else {
+                "$unterminatedCardCount contact entries were missing closing lines."
+            }
+        }
+        if (truncated) {
+            errors += "The file was truncated to $MAX_TEXT_CHARS characters before parsing."
+        }
+        if (contactLimitReached) {
+            errors += "Only the first $MAX_CONTACTS contacts were imported."
+        }
+        return Result(contacts, duplicateCount, skippedCount, errors)
+    }
+
+    /** Joins folded lines. Continuation lines start with a space or tab. */
     private fun unfold(text: String): List<String> {
         val result = ArrayList<String>()
         val current = StringBuilder()
@@ -84,6 +192,24 @@ object ContactImport {
         return result
     }
 
+    private fun normalizeName(name: String): String =
+        name.trim().replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
+
+    private fun normalizeContactLine(line: String): String {
+        val value = line.trim().lowercase(Locale.ROOT).removePrefix("tel:").trim()
+        if (value.isEmpty()) return ""
+        if (value.contains('@')) return value.replace(Regex("\\s+"), "")
+        if (value.contains("://") || value.startsWith("www.")) {
+            return value.replace(Regex("\\s+"), "")
+        }
+        val digits = value.filter { it.isDigit() }
+        val phoneLike = value.all { it.isDigit() || it in "+().- \t" }
+        if (phoneLike && digits.length >= 3) {
+            return if (value.startsWith("+")) "+$digits" else digits
+        }
+        return value.replace(Regex("\\s+"), " ")
+    }
+
     private class Card {
         var fullName = ""
         var family = ""
@@ -96,61 +222,77 @@ object ContactImport {
         val notes = ArrayList<String>()
         val addresses = ArrayList<String>()
 
-        fun accept(line: String) {
+        /** Returns false when the line is not a readable property line. */
+        fun accept(line: String): Boolean {
             val colon = line.indexOf(':')
-            if (colon <= 0) return
+            if (colon <= 0) return false
             val left = line.substring(0, colon)
             val rawValue = line.substring(colon + 1)
             val parts = left.split(';')
-            val prop = parts.first().substringAfterLast('.').uppercase(Locale.ROOT)
+            val prop = parts.first().substringAfterLast('.').trim().uppercase(Locale.ROOT)
+            if (prop.isEmpty() || !prop.all { it.isLetterOrDigit() || it == '-' }) return false
             val params = parts.drop(1)
-            val value = decode(rawValue, params).trim()
-            if (value.isEmpty()) return
+            val decoded = decodeValue(rawValue, params)
+            if (decoded.isBlank()) return true
             when (prop) {
-                "FN" -> fullName = value
+                "FN" -> if (fullName.isEmpty()) fullName = clean(unescape(decoded))
                 "N" -> {
-                    val fields = value.split(';')
-                    if (fields.size >= 2) {
-                        family = fields[0].trim()
-                        given = fields[1].trim()
+                    if (family.isEmpty() && given.isEmpty()) {
+                        val fields = splitEscaped(decoded)
+                        if (fields.isNotEmpty()) family = clean(unescape(fields[0]))
+                        if (fields.size >= 2) given = clean(unescape(fields[1]))
                     }
                 }
-                "ORG" -> org = value.split(';')
-                    .map { it.trim() }
-                    .filter { it.isNotEmpty() }
-                    .joinToString(" ")
-                "TITLE" -> title = value
-                "TEL" -> phones += value
-                "EMAIL" -> emails += value
-                "URL" -> urls += value
-                "NOTE" -> notes += value
+                "ORG" -> if (org.isEmpty()) {
+                    org = splitEscaped(decoded)
+                        .map { clean(unescape(it)) }
+                        .filter { it.isNotEmpty() }
+                        .joinToString(" ")
+                }
+                "TITLE" -> if (title.isEmpty()) title = clean(unescape(decoded))
+                "TEL" -> clean(unescape(decoded)).takeIf { it.isNotEmpty() }?.let { phones += it }
+                "EMAIL" -> clean(unescape(decoded)).takeIf { it.isNotEmpty() }?.let { emails += it }
+                "URL" -> clean(unescape(decoded)).takeIf { it.isNotEmpty() }?.let { urls += it }
+                "NOTE" -> clean(unescape(decoded)).takeIf { it.isNotEmpty() }?.let { notes += it }
                 "ADR" -> {
-                    val joined = value.split(';')
-                        .map { it.trim() }
+                    val joined = splitEscaped(decoded)
+                        .map { clean(unescape(it)) }
                         .filter { it.isNotEmpty() }
                         .joinToString(", ")
                     if (joined.isNotEmpty()) addresses += joined
                 }
             }
+            return true
         }
 
         fun toContact(): ImportedContact? {
-            val name = fullName.ifBlank {
-                listOf(given, family).filter { it.isNotBlank() }.joinToString(" ")
-            }.replace(Regex("\\s+"), " ").trim()
-            val contact = (phones + emails + urls)
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-                .distinct()
-                .joinToString("\n")
+            val structuredName = listOf(given, family)
+                .filter { it.isNotBlank() }
+                .joinToString(" ")
+            val name = fullName.ifBlank { structuredName }
+                .ifBlank { org }
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            val contactLines = ArrayList<String>()
+            val seenLines = HashSet<String>()
+            for (line in phones + emails + urls) {
+                val trimmed = line.trim()
+                if (trimmed.isNotEmpty() && seenLines.add(normalizeContactLine(trimmed))) {
+                    contactLines += trimmed
+                }
+            }
+            val contact = contactLines.joinToString("\n")
             if (name.isBlank() && contact.isBlank()) return null
             val relationship = listOf(org, title)
                 .filter { it.isNotBlank() }
                 .distinct()
                 .joinToString(" / ")
             val noteParts = ArrayList<String>()
-            notes.forEach { if (it.isNotBlank()) noteParts += it }
-            addresses.forEach { if (it.isNotBlank()) noteParts += "Address: $it" }
+            notes.forEach { if (it.isNotBlank() && it !in noteParts) noteParts += it }
+            addresses.forEach {
+                val part = "Address: $it"
+                if (it.isNotBlank() && part !in noteParts) noteParts += part
+            }
             return ImportedContact(
                 name = name.ifBlank { "Contact" },
                 relationship = relationship,
@@ -160,11 +302,41 @@ object ContactImport {
         }
     }
 
-    private fun decode(value: String, params: List<String>): String {
+    private fun clean(value: String): String =
+        value.filter { !it.isISOControl() || it == '\n' || it == '\t' }.trim()
+
+    /** Splits a structured value on semicolons that are not escaped. */
+    private fun splitEscaped(value: String): List<String> {
+        val parts = ArrayList<String>()
+        val current = StringBuilder()
+        var i = 0
+        while (i < value.length) {
+            val c = value[i]
+            if (c == '\\' && i + 1 < value.length) {
+                current.append(c)
+                current.append(value[i + 1])
+                i += 2
+            } else if (c == ';') {
+                parts += current.toString()
+                current.setLength(0)
+                i++
+            } else {
+                current.append(c)
+                i++
+            }
+        }
+        parts += current.toString()
+        return parts
+    }
+
+    private fun decodeValue(value: String, params: List<String>): String {
         val quotedPrintable = params.any { it.contains("QUOTED-PRINTABLE", ignoreCase = true) }
         val withoutSoftBreaks = value.replace("=\r\n", "").replace("=\n", "")
-        val decoded = if (quotedPrintable) decodeQuotedPrintable(withoutSoftBreaks) else withoutSoftBreaks
-        return unescape(decoded)
+        return if (quotedPrintable) {
+            decodeQuotedPrintable(withoutSoftBreaks)
+        } else {
+            withoutSoftBreaks
+        }
     }
 
     private fun decodeQuotedPrintable(value: String): String {
