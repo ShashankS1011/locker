@@ -99,6 +99,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import app.locker.vault.core.FolderCreation
 import app.locker.vault.core.RecordingConfig
 import app.locker.vault.data.CustomField
 import app.locker.vault.data.EncryptedMediaDataSource
@@ -122,7 +123,7 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VoiceRecorderScreen(onBack: () -> Unit) {
+fun VoiceRecorderScreen(onBack: () -> Unit, initialCollectionId: String? = null) {
     val app = LocalAppContainer.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -250,7 +251,7 @@ fun VoiceRecorderScreen(onBack: () -> Unit) {
                     uri = uri,
                     type = VaultType.FILE,
                     title = defaultTitle,
-                    collectionIds = emptyList()
+                    collectionIds = FolderCreation.collectionIds(initialCollectionId)
                 ).getOrThrow()
                 val waveform = peaks.map { (it * 1000).toInt() }.joinToString(",")
                 val item = if (waveform.isNotBlank()) {
