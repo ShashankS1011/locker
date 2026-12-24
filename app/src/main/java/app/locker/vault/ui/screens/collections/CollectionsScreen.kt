@@ -62,6 +62,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.locker.vault.core.SavedSearch
 import app.locker.vault.core.SavedSearches
 import app.locker.vault.core.CollectionLocks
+import app.locker.vault.core.FolderCreation
 import app.locker.vault.data.LegacyContact
 import app.locker.vault.data.VaultCollection
 import app.locker.vault.data.VaultItem
@@ -580,7 +581,7 @@ fun CollectionDetailScreen(
     val visibleItems = CollectionLocks.visibleItems(items, collections, unlockedCollections)
     val children = collections.filter { it.parentId == collectionId }
     val matching = visibleItems
-        .filter { it.deletedAt == null && collectionId in it.collectionIds }
+        .filter { it.deletedAt == null && FolderCreation.belongsTo(it.collectionIds, collectionId) }
         .sortedByDescending { it.updatedAt }
     val matchingContacts = contacts
         .filter { it.collectionId == collectionId }
