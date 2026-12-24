@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.locker.vault.core.CollectionLocks
 import app.locker.vault.core.ContactImport
+import app.locker.vault.core.FolderCreation
 import app.locker.vault.core.ImportedContact
 import app.locker.vault.data.LegacyContact
 import app.locker.vault.ui.LocalAppContainer
@@ -75,7 +76,8 @@ import kotlinx.coroutines.withContext
 fun LegacyScreen(
     onBack: () -> Unit,
     openAddInitially: Boolean = false,
-    openImportInitially: Boolean = false
+    openImportInitially: Boolean = false,
+    initialCollectionId: String? = null
 ) {
     val app = LocalAppContainer.current
     val context = LocalContext.current
@@ -116,7 +118,8 @@ fun LegacyScreen(
                     name = contact.name,
                     relationship = contact.relationship,
                     contact = contact.contact,
-                    notes = contact.notes
+                    notes = contact.notes,
+                    collectionId = FolderCreation.contactCollectionId(initialCollectionId)
                 )
                 if (result.isSuccess) saved++
             }
@@ -233,6 +236,7 @@ fun LegacyScreen(
     if (adding || editing != null) {
         LegacyEditorDialog(
             existing = editing,
+            initialCollectionId = initialCollectionId,
             onDismiss = {
                 adding = false
                 editing = null
@@ -350,6 +354,7 @@ private fun LegacyCard(
 @Composable
 private fun LegacyEditorDialog(
     existing: LegacyContact?,
+    initialCollectionId: String? = null,
     onDismiss: () -> Unit,
     onSaved: () -> Unit
 ) {
@@ -479,7 +484,10 @@ private fun LegacyEditorDialog(
                                 relationship = relationship,
                                 contact = contact,
                                 notes = notes,
-                                avatarBase64 = avatarBase64
+                                avatarBase64 = avatarBase64,
+                                collectionId = FolderCreation.contactCollectionId(
+                                    initialCollectionId
+                                )
                             )
                         } else {
                             app.repository.updateLegacyContact(
