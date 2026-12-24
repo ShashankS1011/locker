@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.locker.vault.core.ContactImport
+import app.locker.vault.core.FolderCreation
 import app.locker.vault.core.ImportedContact
 import app.locker.vault.ui.LocalAppContainer
 import app.locker.vault.ui.components.LockerCard
@@ -64,7 +65,7 @@ import java.io.InputStream
  * writes to Locker's encrypted repository. No imported plaintext is persisted outside it.
  */
 @Composable
-fun ImportHubScreen(onBack: () -> Unit) {
+fun ImportHubScreen(onBack: () -> Unit, initialCollectionId: String? = null) {
     SecureWindow()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val tabs = listOf(
@@ -96,7 +97,7 @@ fun ImportHubScreen(onBack: () -> Unit) {
         }
         Spacer(Modifier.height(4.dp))
         when (selectedTab) {
-            0 -> ImportContactsContent()
+            0 -> ImportContactsContent(initialCollectionId = initialCollectionId)
             1 -> ImportNotesContent()
             else -> ImportPasswordsContent()
         }
@@ -104,7 +105,7 @@ fun ImportHubScreen(onBack: () -> Unit) {
 }
 
 @Composable
-fun ImportContactsContent() {
+fun ImportContactsContent(initialCollectionId: String? = null) {
     val app = LocalAppContainer.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -114,7 +115,9 @@ fun ImportContactsContent() {
     var candidates by remember { mutableStateOf<List<ImportedContact>>(emptyList()) }
     var fileLabel by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<Set<Int>>(emptySet()) }
-    var selectedCollectionId by remember { mutableStateOf<String?>(null) }
+    var selectedCollectionId by remember(initialCollectionId) {
+        mutableStateOf(FolderCreation.contactCollectionId(initialCollectionId))
+    }
     var skipDuplicates by remember { mutableStateOf(true) }
     var parsing by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
