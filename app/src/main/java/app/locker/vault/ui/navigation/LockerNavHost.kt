@@ -27,7 +27,6 @@ import app.locker.vault.ui.screens.editor.RedactPhotoScreen
 import app.locker.vault.ui.screens.editor.TextEditorScreen
 import app.locker.vault.ui.screens.editor.TransferQrScreen
 import app.locker.vault.ui.screens.gallery.GalleryScreen
-import app.locker.vault.ui.screens.home.AddKind
 import app.locker.vault.ui.screens.home.HomeScreen
 import app.locker.vault.ui.screens.legacy.LegacyScreen
 import app.locker.vault.ui.screens.settings.AboutScreen
@@ -97,9 +96,9 @@ fun LockerNavHost() {
                 onOpenItem = { itemId -> navController.navigate(Routes.item(itemId)) },
                 onOpenCollection = { childId -> navController.navigate("collection/$childId") },
                 onAdd = { kind ->
-                    addDestination(kind, id)?.let { route -> navController.navigate(route) }
+                    Routes.addDestination(kind, id)?.let { route -> navController.navigate(route) }
                 },
-                onOpenContacts = { navController.navigate(Routes.LEGACY) }
+                onOpenContacts = { navController.navigate(Routes.legacy(id)) }
             )
         }
         composable(Routes.TAGS) {
@@ -111,19 +110,45 @@ fun LockerNavHost() {
         composable(Routes.ARCHIVE) {
             ArchiveScreen(onBack = { navController.popBackStack() })
         }
-        composable(Routes.LEGACY) {
-            LegacyScreen(onBack = { navController.popBackStack() })
-        }
-        composable(Routes.LEGACY_NEW) {
+        composable(
+            route = Routes.LEGACY_ROUTE,
+            arguments = listOf(navArgument("collectionId") {
+                type = NavType.StringType
+                defaultValue = ""
+            })
+        ) { entry ->
             LegacyScreen(
                 onBack = { navController.popBackStack() },
-                openAddInitially = true
+                initialCollectionId = entry.arguments?.getString("collectionId")
+                    ?.takeIf { it.isNotBlank() }
             )
         }
-        composable(Routes.LEGACY_IMPORT) {
+        composable(
+            route = Routes.LEGACY_NEW_ROUTE,
+            arguments = listOf(navArgument("collectionId") {
+                type = NavType.StringType
+                defaultValue = ""
+            })
+        ) { entry ->
             LegacyScreen(
                 onBack = { navController.popBackStack() },
-                openImportInitially = true
+                openAddInitially = true,
+                initialCollectionId = entry.arguments?.getString("collectionId")
+                    ?.takeIf { it.isNotBlank() }
+            )
+        }
+        composable(
+            route = Routes.LEGACY_IMPORT_ROUTE,
+            arguments = listOf(navArgument("collectionId") {
+                type = NavType.StringType
+                defaultValue = ""
+            })
+        ) { entry ->
+            LegacyScreen(
+                onBack = { navController.popBackStack() },
+                openImportInitially = true,
+                initialCollectionId = entry.arguments?.getString("collectionId")
+                    ?.takeIf { it.isNotBlank() }
             )
         }
         composable(Routes.ACCOUNT) {
@@ -209,8 +234,18 @@ fun LockerNavHost() {
                 onOpenItem = { navController.navigate(Routes.item(it.id)) }
             )
         }
-        composable(Routes.IMPORT) {
-            ImportHubScreen(onBack = { navController.popBackStack() })
+        composable(
+            route = Routes.IMPORT_ROUTE,
+            arguments = listOf(navArgument("collectionId") {
+                type = NavType.StringType
+                defaultValue = ""
+            })
+        ) { entry ->
+            ImportHubScreen(
+                onBack = { navController.popBackStack() },
+                initialCollectionId = entry.arguments?.getString("collectionId")
+                    ?.takeIf { it.isNotBlank() }
+            )
         }
         composable(Routes.IMPORT_PASSWORDS) {
             ImportPasswordsScreen(onBack = { navController.popBackStack() })
@@ -291,11 +326,31 @@ fun LockerNavHost() {
         composable(Routes.CAMERA) {
             SecureCameraScreen(onBack = { navController.popBackStack() })
         }
-        composable(Routes.RECORDER) {
-            VoiceRecorderScreen(onBack = { navController.popBackStack() })
+        composable(
+            route = Routes.RECORDER_ROUTE,
+            arguments = listOf(navArgument("collectionId") {
+                type = NavType.StringType
+                defaultValue = ""
+            })
+        ) { entry ->
+            VoiceRecorderScreen(
+                onBack = { navController.popBackStack() },
+                initialCollectionId = entry.arguments?.getString("collectionId")
+                    ?.takeIf { it.isNotBlank() }
+            )
         }
-        composable(Routes.SCANNER) {
-            DocumentScannerScreen(onBack = { navController.popBackStack() })
+        composable(
+            route = Routes.SCANNER_ROUTE,
+            arguments = listOf(navArgument("collectionId") {
+                type = NavType.StringType
+                defaultValue = ""
+            })
+        ) { entry ->
+            DocumentScannerScreen(
+                onBack = { navController.popBackStack() },
+                initialCollectionId = entry.arguments?.getString("collectionId")
+                    ?.takeIf { it.isNotBlank() }
+            )
         }
         composable(Routes.GALLERY) {
             GalleryScreen(
@@ -438,16 +493,3 @@ fun LockerNavHost() {
     }
 }
 
-/** Maps a Save-to-Locker choice to its destination, preselecting [collectionId] when supported. */
-private fun addDestination(kind: AddKind, collectionId: String): String? = when (kind) {
-    AddKind.PHOTO -> Routes.importPhoto(collectionId)
-    AddKind.FILE -> Routes.importFile(collectionId)
-    AddKind.NOTE -> Routes.new(VaultType.NOTE, collectionId)
-    AddKind.THING -> Routes.new(VaultType.THING, collectionId)
-    AddKind.SECRET -> Routes.new(VaultType.SECRET, collectionId)
-    AddKind.CONTACT -> Routes.LEGACY_NEW
-    AddKind.CONTACT_IMPORT -> Routes.IMPORT
-    AddKind.VOICE -> Routes.RECORDER
-    AddKind.SCAN -> Routes.SCANNER
-    AddKind.FOLDER -> null
-}
