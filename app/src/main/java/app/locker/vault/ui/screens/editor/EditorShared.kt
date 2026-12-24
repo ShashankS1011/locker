@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.locker.vault.core.FolderCreation
 import app.locker.vault.data.VaultCollection
 import app.locker.vault.ui.LocalAppContainer
 import app.locker.vault.ui.components.DashedAddChip
@@ -362,9 +363,9 @@ fun NewCollectionDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = name.isNotBlank() && !loading,
+                enabled = FolderCreation.normalizedName(name) != null && !loading,
                 onClick = {
-                    val trimmed = name.trim()
+                    val trimmed = FolderCreation.normalizedName(name) ?: return@TextButton
                     val duplicate = app.repository.collections.value.any {
                         it.id != existing?.id && it.name.equals(trimmed, ignoreCase = true)
                     }
@@ -381,12 +382,12 @@ fun NewCollectionDialog(
                         val colorLong = color.toArgb().toLong() and 0xFFFFFFFFL
                         val result = if (existing == null) {
                             app.repository.addCollection(
-                                name, colorLong, icon, parentId, requireLock
+                                trimmed, colorLong, icon, parentId, requireLock
                             ).map { it.id }
                         } else {
                             app.repository.updateCollection(
                                 existing.copy(
-                                    name = name.trim(),
+                                    name = trimmed,
                                     color = colorLong,
                                     icon = icon,
                                     requireLock = requireLock
