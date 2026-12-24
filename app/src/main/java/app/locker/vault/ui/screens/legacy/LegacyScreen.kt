@@ -107,7 +107,7 @@ fun LegacyScreen(
                     }.getOrNull().orEmpty()
                     if (text.isNotBlank()) list += ContactImport.parse(text)
                 }
-                list.distinctBy { it.name.lowercase() + "|" + it.contact.lowercase() }
+                list.distinctBy { ContactImport.previewKey(it) }
                     .take(ContactImport.MAX_CONTACTS)
             }
             var saved = 0
