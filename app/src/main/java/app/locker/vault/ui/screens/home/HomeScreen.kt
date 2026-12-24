@@ -105,6 +105,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import app.locker.vault.core.CollectionLocks
+import app.locker.vault.core.FolderCreation
 import app.locker.vault.core.SharedContent
 import app.locker.vault.core.SortMode
 import app.locker.vault.core.TrialSafety
@@ -631,19 +632,15 @@ fun HomeScreen(navController: NavController) {
                                 android.widget.Toast.LENGTH_SHORT
                             ).show()
                         } else {
-                            navController.navigate(
-                                if (kind == AddKind.PHOTO) Routes.importPhoto() else Routes.importFile()
-                            )
+                            Routes.addDestination(kind, null)?.let { route ->
+                                navController.navigate(route)
+                            }
                         }
                     }
-                    AddKind.NOTE -> navController.navigate(Routes.new(VaultType.NOTE))
-                    AddKind.THING -> navController.navigate(Routes.new(VaultType.THING))
-                    AddKind.SECRET -> navController.navigate(Routes.new(VaultType.SECRET))
-                    AddKind.VOICE -> navController.navigate(Routes.RECORDER)
-                    AddKind.SCAN -> navController.navigate(Routes.SCANNER)
-                    AddKind.CONTACT -> navController.navigate(Routes.LEGACY_NEW)
-                    AddKind.CONTACT_IMPORT -> navController.navigate(Routes.IMPORT)
                     AddKind.FOLDER -> showCreateCollection = true
+                    else -> Routes.addDestination(kind, null)?.let { route ->
+                        navController.navigate(route)
+                    }
                 }
             }
         )
@@ -910,7 +907,7 @@ private fun FolderOnlyList(
     onOpenCollection: (String) -> Unit,
     onOpenUnfiled: () -> Unit
 ) {
-    val unfiled = items.count { it.collectionIds.isEmpty() }
+    val unfiled = items.count { FolderCreation.isUnfiled(it.collectionIds) }
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
