@@ -71,6 +71,7 @@ import androidx.core.content.ContextCompat
 import app.locker.vault.core.AutoCaptureAction
 import app.locker.vault.core.AutoCaptureGate
 import app.locker.vault.core.AutoCaptureState
+import app.locker.vault.core.FolderCreation
 import app.locker.vault.data.DocumentScan
 import app.locker.vault.data.PageAnalyzer
 import app.locker.vault.data.VaultType
@@ -89,7 +90,7 @@ private data class ScanPage(val file: File, val thumb: Bitmap)
 
 /** Multi-page document scanner: captures, auto-trims borders, and stores a PDF in the vault. */
 @Composable
-fun DocumentScannerScreen(onBack: () -> Unit) {
+fun DocumentScannerScreen(onBack: () -> Unit, initialCollectionId: String? = null) {
     val app = LocalAppContainer.current
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -292,7 +293,7 @@ fun DocumentScannerScreen(onBack: () -> Unit) {
                 uri = uri,
                 type = VaultType.FILE,
                 title = title,
-                collectionIds = emptyList()
+                collectionIds = FolderCreation.collectionIds(initialCollectionId)
             )
             output.delete()
             snapshot.forEach { page ->
