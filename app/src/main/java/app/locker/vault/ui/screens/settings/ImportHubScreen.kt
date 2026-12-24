@@ -152,10 +152,13 @@ fun ImportContactsContent() {
                     }
                     runCatching { readContactFile(context, uri, name) }
                         .onSuccess { parsed ->
-                            if (parsed.isEmpty()) {
-                                problems += "No contacts were found in $name."
+                            problems += parsed.errors.map { "$name: $it" }
+                            if (parsed.contacts.isEmpty()) {
+                                if (parsed.errors.isEmpty()) {
+                                    problems += "No contacts were found in $name."
+                                }
                             } else {
-                                found += parsed
+                                found += parsed.contacts
                                 labels += name
                             }
                         }
@@ -165,8 +168,19 @@ fun ImportContactsContent() {
                         }
                 }
             }
-            val unique = found.distinctBy { ContactImport.previewKey(it) }
-                .take(ContactImport.MAX_CONTACTS)
+            val distinct = found.distinctBy { ContactImport.previewKey(it) }
+            val crossFileDuplicates = found.size - distinct.size
+            if (crossFileDuplicates > 0) {
+                problems += if (crossFileDuplicates == 1) {
+                    "1 duplicate contact across the selected files was skipped."
+                } else {
+                    "$crossFileDuplicates duplicate contacts across the selected files were skipped."
+                }
+            }
+            if (distinct.size > ContactImport.MAX_CONTACTS) {
+                problems += "Only the first ${ContactImport.MAX_CONTACTS} contacts were imported."
+            }
+            val unique = distinct.take(ContactImport.MAX_CONTACTS)
             candidates = unique
             fileLabel = labels.distinct().joinToString(", ").ifBlank { null }
             val alreadyHere = unique.indices.filter {
@@ -406,7 +420,7 @@ private fun readContactFile(
     context: android.content.Context,
     uri: Uri,
     name: String
-): List<ImportedContact> {
+): ContactImport.Result {
     val input: InputStream = context.contentResolver.openInputStream(uri)
         ?: throw ContactImportException("Could not read $name.")
     val text = input.use { stream ->
@@ -425,8 +439,8 @@ private fun readContactFile(
         out.toByteArray().toString(Charsets.UTF_8)
     }
     if (text.isBlank()) throw ContactImportException("$name is empty.")
-    val parsed = ContactImport.parse(text)
-    if (parsed.isEmpty() && !text.contains("BEGIN:VCARD", ignoreCase = true)) {
+    val parsed = ContactImport.parseDetailed(text)
+    if (parsed.contacts.isEmpty() && !text.contains("BEGIN:VCARD", ignoreCase = true)) {
         throw ContactImportException("$name is not a vCard file. Choose a .vcf or .vcard contact export.")
     }
     return parsed
