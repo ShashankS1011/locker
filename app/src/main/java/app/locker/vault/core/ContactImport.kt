@@ -56,7 +56,7 @@ object ContactImport {
      * when a neighbouring entry is broken.
      */
     fun parseDetailed(text: String): Result {
-        if (text.isBlank()) return Result(emptyList(), 0, 0, emptyList())
+        if (text.isBlank()) return Result(emptyList(), 0, 0, 0, emptyList())
         val truncated = text.length > MAX_TEXT_CHARS
         val source = (if (truncated) text.substring(0, MAX_TEXT_CHARS) else text)
             .trimStart('\uFEFF')
