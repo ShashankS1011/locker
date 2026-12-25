@@ -8,7 +8,7 @@ data class ImportedContact(
     val name: String,
     val relationship: String,
     val contact: String,
-    val notes: String
+    val notes: String, val usesOrganizationName: Boolean = false
 )
 
 /**
@@ -25,7 +25,7 @@ object ContactImport {
     data class Result(
         val contacts: List<ImportedContact>,
         val duplicateCount: Int,
-        val skippedCount: Int,
+        val skippedCount: Int, val limitCount: Int = 0,
         val errors: List<String>
     )
 
@@ -63,7 +63,7 @@ object ContactImport {
         val contacts = ArrayList<ImportedContact>()
         val seen = HashSet<String>()
         var duplicateCount = 0
-        var skippedCount = 0
+        var skippedCount = 0; var limitCount = 0
         var malformedLineCount = 0
         var unfinishedCardCount = 0
         var unterminatedCardCount = 0
@@ -78,13 +78,13 @@ object ContactImport {
                 skippedCount++
                 return
             }
-            if (contacts.size >= MAX_CONTACTS) {
+            val key = previewKey(contact.name, contact.contact); val legacyKey = if (contact.usesOrganizationName) previewKey("Contact", contact.contact) else key; if (key in seen || legacyKey in seen) { duplicateCount++; return }; if (contacts.size >= MAX_CONTACTS) {
                 contactLimitReached = true
-                skippedCount++
+                limitCount++
                 return
             }
             if (seen.add(previewKey(contact))) {
-                contacts += contact
+                if (contact.usesOrganizationName) seen.add(legacyKey); contacts += contact
             } else {
                 duplicateCount++
             }
@@ -169,7 +169,7 @@ object ContactImport {
         if (contactLimitReached) {
             errors += "Only the first $MAX_CONTACTS contacts were imported."
         }
-        return Result(contacts, duplicateCount, skippedCount, errors)
+        return Result(contacts, duplicateCount, skippedCount, limitCount, errors)
     }
 
     /** Joins folded lines. Continuation lines start with a space or tab. */
@@ -179,8 +179,8 @@ object ContactImport {
         var started = false
         for (raw in text.split('\n')) {
             val line = raw.trimEnd('\r')
-            if (started && (line.startsWith(" ") || line.startsWith("\t"))) {
-                current.append(line.substring(1))
+            if (started && (line.startsWith(" ") || line.startsWith("\t") || (current.substring(0, current.indexOf(':').coerceAtLeast(0)).contains("QUOTED-PRINTABLE", ignoreCase = true) && current.endsWith("=")))) {
+                if (line.startsWith(" ") || line.startsWith("\t")) current.append(line.substring(1)) else { current.setLength(current.length - 1); current.append(line) }
             } else {
                 if (started) result += current.toString()
                 current.setLength(0)
@@ -196,11 +196,11 @@ object ContactImport {
         name.trim().replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
 
     private fun normalizeContactLine(line: String): String {
-        val value = line.trim().lowercase(Locale.ROOT).removePrefix("tel:").trim()
+        val trimmedLine = line.trim().removePrefix("tel:").trim(); val value = trimmedLine.lowercase(Locale.ROOT)
         if (value.isEmpty()) return ""
-        if (value.contains('@')) return value.replace(Regex("\\s+"), "")
+        if (value.contains('@')) return trimmedLine.replace(Regex("\\s+"), "").let { url -> val schemeEnd = url.indexOf("://"); val hostStart = if (schemeEnd >= 0) schemeEnd + 3 else 0; val pathStart = url.indexOf('/', hostStart); if (pathStart < 0) url.lowercase(Locale.ROOT) else url.substring(0, pathStart).lowercase(Locale.ROOT) + url.substring(pathStart) }
         if (value.contains("://") || value.startsWith("www.")) {
-            return value.replace(Regex("\\s+"), "")
+            return trimmedLine.replace(Regex("\\s+"), "").let { url -> val schemeEnd = url.indexOf("://"); val hostStart = if (schemeEnd >= 0) schemeEnd + 3 else 0; val pathStart = url.indexOf('/', hostStart); if (pathStart < 0) url.lowercase(Locale.ROOT) else url.substring(0, pathStart).lowercase(Locale.ROOT) + url.substring(pathStart) }
         }
         val digits = value.filter { it.isDigit() }
         val phoneLike = value.all { it.isDigit() || it in "+().- \t" }
@@ -287,7 +287,7 @@ object ContactImport {
                 .filter { it.isNotBlank() }
                 .distinct()
                 .joinToString(" / ")
-            val noteParts = ArrayList<String>()
+            val noteParts = LinkedHashSet<String>()
             notes.forEach { if (it.isNotBlank() && it !in noteParts) noteParts += it }
             addresses.forEach {
                 val part = "Address: $it"
@@ -297,7 +297,7 @@ object ContactImport {
                 name = name.ifBlank { "Contact" },
                 relationship = relationship,
                 contact = contact,
-                notes = noteParts.joinToString("\n").trim()
+                notes = noteParts.joinToString("\n").trim(), usesOrganizationName = fullName.isBlank() && structuredName.isBlank() && org.isNotBlank()
             )
         }
     }
@@ -331,7 +331,7 @@ object ContactImport {
 
     private fun decodeValue(value: String, params: List<String>): String {
         val quotedPrintable = params.any { it.contains("QUOTED-PRINTABLE", ignoreCase = true) }
-        val withoutSoftBreaks = value.replace("=\r\n", "").replace("=\n", "")
+        val withoutSoftBreaks = value
         return if (quotedPrintable) {
             decodeQuotedPrintable(withoutSoftBreaks)
         } else {

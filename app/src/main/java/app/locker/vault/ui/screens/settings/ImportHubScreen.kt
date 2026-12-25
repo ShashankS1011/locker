@@ -137,7 +137,7 @@ fun ImportContactsContent() {
         parsing = true
         error = null
         result = null
-        candidates = emptyList()
+        candidates = emptyList(); parserDuplicateCount = 0; parserSkippedCount = 0; parserLimitCount = 0; crossFileDuplicateCount = 0
         selected = emptySet()
         scope.launch {
             val problems = mutableListOf<String>()
@@ -152,7 +152,7 @@ fun ImportContactsContent() {
                     }
                     runCatching { readContactFile(context, uri, name) }
                         .onSuccess { parsed ->
-                            problems += parsed.errors.map { "$name: $it" }
+                            parserDuplicateCount += parsed.duplicateCount; parserSkippedCount += parsed.skippedCount; parserLimitCount += parsed.limitCount; problems += parsed.errors.map { "$name: $it" }
                             if (parsed.contacts.isEmpty()) {
                                 if (parsed.errors.isEmpty()) {
                                     problems += "No contacts were found in $name."
@@ -169,7 +169,7 @@ fun ImportContactsContent() {
                 }
             }
             val distinct = found.distinctBy { ContactImport.previewKey(it) }
-            val crossFileDuplicates = found.size - distinct.size
+            val crossFileDuplicates = found.size - distinct.size; crossFileDuplicateCount = crossFileDuplicates
             if (crossFileDuplicates > 0) {
                 problems += if (crossFileDuplicates == 1) {
                     "1 duplicate contact across the selected files was skipped."
@@ -318,8 +318,8 @@ fun ImportContactsContent() {
                             } else {
                                 error = null
                                 result = "Imported $imported contact${if (imported == 1) "" else "s"}" +
-                                    if (skipped > 0) ", skipped $skipped" else ""
-                                candidates = emptyList()
+                                    if (skipped + parserDuplicateCount + crossFileDuplicateCount + parserSkippedCount + parserLimitCount > 0) ", skipped ${skipped + parserDuplicateCount + crossFileDuplicateCount} duplicate or unselected, $parserSkippedCount empty, $parserLimitCount over the limit" else ""
+                                candidates = emptyList(); parserDuplicateCount = 0; parserSkippedCount = 0; parserLimitCount = 0; crossFileDuplicateCount = 0
                                 selected = emptySet()
                                 fileLabel = null
                             }
