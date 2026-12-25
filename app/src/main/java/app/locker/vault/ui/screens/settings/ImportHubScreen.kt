@@ -120,6 +120,10 @@ fun ImportContactsContent() {
     var importing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<String?>(null) }
+    var parserDuplicateCount by remember { mutableStateOf(0) }
+    var parserSkippedCount by remember { mutableStateOf(0) }
+    var parserLimitCount by remember { mutableStateOf(0) }
+    var crossFileDuplicateCount by remember { mutableStateOf(0) }
 
     val existingKeys = remember(contacts) {
         contacts.map { ContactImport.previewKey(it.name, it.contact) }.toSet()
