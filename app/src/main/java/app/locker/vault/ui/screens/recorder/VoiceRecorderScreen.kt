@@ -251,7 +251,7 @@ fun VoiceRecorderScreen(onBack: () -> Unit, initialCollectionId: String? = null)
                     uri = uri,
                     type = VaultType.FILE,
                     title = defaultTitle,
-                    collectionIds = FolderCreation.collectionIds(initialCollectionId)
+                    collectionIds = FolderCreation.collectionIds(state.collectionId)
                 ).getOrThrow()
                 val waveform = peaks.map { (it * 1000).toInt() }.joinToString(",")
                 val item = if (waveform.isNotBlank()) {
@@ -349,7 +349,7 @@ fun VoiceRecorderScreen(onBack: () -> Unit, initialCollectionId: String? = null)
         }
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         controller.clearError()
-        controller.start(config)
+        controller.start(config, initialCollectionId)
     }
 
     fun stopRecording() {

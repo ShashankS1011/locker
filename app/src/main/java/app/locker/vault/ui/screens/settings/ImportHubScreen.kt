@@ -274,7 +274,7 @@ fun ImportContactsContent(initialCollectionId: String? = null) {
             androidx.compose.material3.Button(
                 onClick = {
                     if (!importing && selected.isNotEmpty()) {
-                        importing = true
+                        val destinationCollectionId = selectedCollectionId; importing = true
                         result = null
                         error = null
                         scope.launch {
@@ -292,7 +292,7 @@ fun ImportContactsContent(initialCollectionId: String? = null) {
                                         relationship = contact.relationship,
                                         contact = contact.contact,
                                         notes = contact.notes,
-                                        collectionId = selectedCollectionId
+                                        collectionId = destinationCollectionId
                                     )
                                 }
                                 if (added.isSuccess && added.getOrNull()?.isSuccess == true) imported++ else failed++

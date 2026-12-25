@@ -295,12 +295,12 @@ fun DocumentScannerScreen(onBack: () -> Unit, initialCollectionId: String? = nul
                 title = title,
                 collectionIds = FolderCreation.collectionIds(initialCollectionId)
             )
-            output.delete()
-            snapshot.forEach { page ->
+            if (result.isSuccess) output.delete()
+            if (result.isSuccess) snapshot.forEach { page ->
                 page.file.delete()
                 if (!page.thumb.isRecycled) page.thumb.recycle()
             }
-            pages = emptyList()
+            if (result.isSuccess) pages = emptyList()
             saving = false
             result.onSuccess { onBack() }
                 .onFailure { error = it.message ?: "Could not save the PDF" }

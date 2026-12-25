@@ -49,8 +49,9 @@ data class RecordingState(
     val pending: Boolean = false,
     val saving: Boolean = false,
     val lowStorage: Boolean = false,
-    val error: String? = null
+    val error: String? = null,    val collectionId: String? = null
 )
+
 
 /**
  * Owns the microphone for the whole app. The UI only renders [state] and sends commands, so a
@@ -120,7 +121,7 @@ class VoiceRecordingController(context: Context) {
      * Starts a new recording. Must be called while the app is in the foreground so the
      * microphone foreground service may start.
      */
-    fun start(newConfig: RecordingConfig): Boolean {
+    fun start(newConfig: RecordingConfig, collectionId: String? = null): Boolean {
         if (_state.value.recording) return false
         discardPending()
         if (appContext.filesDir.usableSpace < MIN_FREE_BYTES) {
@@ -150,7 +151,7 @@ class VoiceRecordingController(context: Context) {
         lastStatePush = 0L
         storedPeaks.clear()
         _peaks.value = emptyList()
-        _state.value = RecordingState(recording = true)
+        _state.value = RecordingState(recording = true, collectionId = collectionId)
         startForegroundService()
         startTicker()
         return true
